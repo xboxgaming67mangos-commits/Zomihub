@@ -1,0 +1,374 @@
+--// Roblox Rayfield Aimbot + FOV + ESP Script
+--// Educational example
+
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Camera = workspace.CurrentCamera
+
+local LocalPlayer = Players.LocalPlayer
+
+-- SETTINGS
+local Settings = {
+    FullBright = false,
+    Aimbot = false,
+    ESP = false,
+    TeamCheck = false,
+    FOV = 120,
+    Smoothness = 0.15,
+    AimPart = "Head",
+    AimMode = "Closest Part"
+}
+
+-- UI
+local Window = Rayfield:CreateWindow({
+    Name = "Rayfield Combat Hub",
+    LoadingTitle = "Loading Script",
+    LoadingSubtitle = "by ZomiHub",
+    ConfigurationSaving = {
+        Enabled = true,
+        FolderName = nil,
+        FileName = "CombatHub"
+    },
+    Discord = {
+        Enabled = false,
+        Invite = "",
+        RememberJoins = false
+    },
+    KeySystem = false
+})
+
+local CombatTab = Window:CreateTab("Combat", 4483362458)
+local VisualTab = Window:CreateTab("Visuals", 4483362458)
+
+-- FULLBRIGHT
+local Lighting = game:GetService("Lighting")
+
+local function ApplyFullBright(State)
+    if State then
+        Lighting.Brightness = 5
+        Lighting.ClockTime = 14
+        Lighting.FogEnd = 100000
+        Lighting.GlobalShadows = false
+        Lighting.OutdoorAmbient = Color3.fromRGB(255,255,255)
+    end
+end
+
+-- FOV Circle
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Visible = true
+FOVCircle.Color = Color3.fromRGB(255,255,255)
+FOVCircle.Thickness = 1
+FOVCircle.NumSides = 100
+FOVCircle.Radius = Settings.FOV
+FOVCircle.Filled = false
+FOVCircle.Transparency = 1
+
+RunService.RenderStepped:Connect(function()
+    local MousePos = UserInputService:GetMouseLocation()
+    FOVCircle.Position = Vector2.new(MousePos.X, MousePos.Y)
+    FOVCircle.Radius = Settings.FOV
+end)
+
+-- Aimbot Target Finder
+local function GetClosestPlayer()
+    local ClosestPlayer = nil
+    local ClosestPart = nil
+    local ShortestDistance = math.huge
+
+    for _, Player in pairs(Players:GetPlayers()) do
+        if Player ~= LocalPlayer and Player.Character then
+
+            if Settings.TeamCheck and Player.Team == LocalPlayer.Team then
+                continue
+            end
+
+            local PartsToCheck = {}
+
+            if Settings.AimMode == "Head" then
+                table.insert(PartsToCheck, "Head")
+            elseif Settings.AimMode == "Torso" then
+                table.insert(PartsToCheck, "HumanoidRootPart")
+            else
+                PartsToCheck = {
+                    "Head",
+                    "HumanoidRootPart",
+                    "UpperTorso",
+                    "LowerTorso"
+                }
+            end
+
+            for _, PartName in pairs(PartsToCheck) do
+                local Part = Player.Character:FindFirstChild(PartName)
+
+                if Part then
+                    local ScreenPos, Visible = Camera:WorldToViewportPoint(Part.Position)
+
+                    if Visible then
+                        local MousePos = UserInputService:GetMouseLocation()
+                        local Distance = (Vector2.new(ScreenPos.X, ScreenPos.Y) - Vector2.new(MousePos.X, MousePos.Y)).Magnitude
+
+                        if Distance < ShortestDistance and Distance <= Settings.FOV then
+                            ShortestDistance = Distance
+                            ClosestPlayer = Player
+                            ClosestPart = Part
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return ClosestPlayer, ClosestPart
+end
+
+-- Aimbot Loop
+RunService.RenderStepped:Connect(function()
+    if Settings.Aimbot then
+        local Target, TargetPart = GetClosestPlayer()
+
+        if Target and TargetPart then
+            local AimPosition = TargetPart.Position
+
+            Camera.CFrame = Camera.CFrame:Lerp(
+                CFrame.new(Camera.CFrame.Position, AimPosition),
+                Settings.Smoothness
+            )
+        end
+    end
+end)
+
+-- ROLE SETTINGS
+local RoleWhitelist = {
+    ["Killer"] = true,
+    ["Vigilante"] = true,
+    ["Bystander"] = true,
+    ["Lobby"] = true,
+}
+
+-- ROLE DETECTION
+local function GetPlayerRole(Player)
+    -- Blood Debt hidden-role detection attempt
+    -- Since roles are hidden from leaderboard,
+    -- this tries common replicated objects/tools/effects.
+
+    if not Player.Character then
+        -- Lobby detection
+    local Humanoid = Player.Character:FindFirstChildOfClass("Humanoid")
+    if Humanoid and Humanoid.Health <= 0 then
+        return "Lobby"
+    end
+
+    return "Bystander"
+    end
+
+    -- Check for equipped tools/weapons
+    for _, Tool in pairs(Player.Backpack:GetChildren()) do
+        local Name = Tool.Name:lower()
+
+        if Name:find("knife") or Name:find("murder") then
+                return "Killer"
+            elseif Name:find("revolver") or Name:find("gun") or Name:find("sheriff") or Name:find("vig") then
+                return "Vigilante"
+        elseif Name:find("vig") then
+            return "Vigilante"
+        end
+    end
+
+    for _, Tool in pairs(Player.Character:GetChildren()) do
+        if Tool:IsA("Tool") then
+            local Name = Tool.Name:lower()
+
+            if Name:find("knife") then
+                return "Killer"
+            elseif Name:find("revolver") or Name:find("gun") then
+                return "Sheriff"
+            elseif Name:find("vig") then
+                return "Vigilante"
+            end
+        end
+    end
+
+    -- Check character effects/values
+    for _, Obj in pairs(Player.Character:GetDescendants()) do
+        local LowerName = Obj.Name:lower()
+
+        if LowerName:find("killer") or LowerName:find("murder") then
+            return "Killer"
+        elseif LowerName:find("sheriff") or LowerName:find("vig") then
+            return "Vigilante"
+        elseif LowerName:find("vig") then
+            return "Vigilante"
+        elseif LowerName:find("ll") then
+            return "LL"
+        end
+    end
+
+    return "Unknown"
+end
+
+-- ESP STORAGE
+local ESPObjects = {}
+
+local function CreateESP(Player)
+    if Player == LocalPlayer then return end
+
+    local Highlight = Instance.new("Highlight")
+    Highlight.Name = "ESPHighlight"
+    Highlight.FillColor = Color3.fromRGB(255, 0, 0)
+    Highlight.OutlineColor = Color3.fromRGB(255,255,255)
+    Highlight.FillTransparency = 0.5
+    Highlight.OutlineTransparency = 0
+
+    local function Apply()
+        local Role = GetPlayerRole(Player)
+
+        -- Only ESP selected Blood Debt roles
+        if not RoleWhitelist[Role] then
+            Highlight.Parent = nil
+            return
+        end
+
+        if Player.Character then
+            -- Different colors for roles
+            if Role == "Killer" then
+                Highlight.FillColor = Color3.fromRGB(255,0,0) -- Red
+            elseif Role == "Vigilante" then
+                Highlight.FillColor = Color3.fromRGB(0,0,255) -- Blue
+            elseif Role == "Lobby" then
+                Highlight.FillColor = Color3.fromRGB(120,120,120) -- Grey
+            else
+                Highlight.FillColor = Color3.fromRGB(0,255,0) -- Green
+            end
+
+            Highlight.Parent = Player.Character
+        end
+    end
+
+    Apply()
+
+    Player.CharacterAdded:Connect(function()
+        task.wait(1)
+        Apply()
+    end)
+
+    -- Update role ESP every second
+    task.spawn(function()
+        while task.wait(1) do
+            if not Settings.ESP then break end
+            if not Player.Parent then break end
+            Apply()
+        end
+    end)
+
+    ESPObjects[Player] = Highlight
+end
+
+local function RemoveESP(Player)
+    if ESPObjects[Player] then
+        ESPObjects[Player]:Destroy()
+        ESPObjects[Player] = nil
+    end
+end
+
+-- TOGGLES
+CombatTab:CreateToggle({
+    Name = "Enable Aimbot",
+    CurrentValue = false,
+    Flag = "AimbotToggle",
+    Callback = function(Value)
+        Settings.Aimbot = Value
+    end,
+})
+
+CombatTab:CreateSlider({
+    Name = "FOV Radius",
+    Range = {25, 500},
+    Increment = 1,
+    Suffix = "FOV",
+    CurrentValue = 120,
+    Flag = "FOVSlider",
+    Callback = function(Value)
+        Settings.FOV = Value
+    end,
+})
+
+CombatTab:CreateSlider({
+    Name = "Smoothness",
+    Range = {1, 100},
+    Increment = 1,
+    Suffix = "%",
+    CurrentValue = 15,
+    Flag = "SmoothnessSlider",
+    Callback = function(Value)
+        Settings.Smoothness = Value / 100
+    end,
+})
+
+CombatTab:CreateDropdown({
+    Name = "Aim Target Part",
+    Options = {"Head", "Torso", "Closest Part"},
+    CurrentOption = "Closest Part",
+    Flag = "AimModeDropdown",
+    Callback = function(Value)
+        Settings.AimMode = Value
+    end,
+})
+
+CombatTab:CreateToggle({
+    Name = "Team Check",
+    CurrentValue = false,
+    Flag = "TeamCheckToggle",
+    Callback = function(Value)
+        Settings.TeamCheck = Value
+    end,
+})
+
+VisualTab:CreateToggle({
+    Name = "Full Bright",
+    CurrentValue = false,
+    Flag = "FullBrightToggle",
+    Callback = function(Value)
+        Settings.FullBright = Value
+        ApplyFullBright(Value)
+    end,
+})
+
+VisualTab:CreateToggle({
+    Name = "Enable ESP",
+    CurrentValue = false,
+    Flag = "ESPToggle",
+    Callback = function(Value)
+        Settings.ESP = Value
+
+        if Value then
+            for _, Player in pairs(Players:GetPlayers()) do
+                CreateESP(Player)
+            end
+        else
+            for _, Player in pairs(Players:GetPlayers()) do
+                RemoveESP(Player)
+            end
+        end
+    end,
+})
+
+-- PLAYER EVENTS
+Players.PlayerAdded:Connect(function(Player)
+    if Settings.ESP then
+        CreateESP(Player)
+    end
+end)
+
+Players.PlayerRemoving:Connect(function(Player)
+    RemoveESP(Player)
+end)
+
+Rayfield:Notify({
+    Title = "Script Loaded",
+    Content = "ZomiHub Loaded Successfully",
+    Duration = 5,
+    Image = 4483362458,
+})
